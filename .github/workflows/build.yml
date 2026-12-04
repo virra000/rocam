@@ -29,7 +29,7 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Setup Google & Maven Repositories
+      - name: Setup Repositories & Fix Duplicate Kotlin Classes
         run: |
           mkdir -p ~/.gradle
           cat << 'EOF' > ~/.gradle/init.gradle
@@ -52,6 +52,15 @@ jobs:
                   configureRepos(repositories)
               }
               configureRepos(repositories)
+
+              // Memaksa versi kotlin-stdlib-jdk7 & jdk8 selaras ke 1.8.22 agar tidak bentrok
+              configurations.all {
+                  resolutionStrategy.eachDependency { details ->
+                      if (details.requested.group == 'org.jetbrains.kotlin' && details.requested.name.startsWith('kotlin-stdlib')) {
+                          details.useVersion '1.8.22'
+                      }
+                  }
+              }
           }
           EOF
 
