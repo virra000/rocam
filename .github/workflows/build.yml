@@ -29,38 +29,27 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      # Tambahkan langkah ini untuk mengarahkan Maven Central ke Mirror Google
-      - name: Setup Maven Mirror (Bypass 429 Error)
+      - name: Setup Maven Mirror (Fallback Mode)
         run: |
           mkdir -p ~/.gradle
           cat << 'EOF' > ~/.gradle/init.gradle
+          def addMirror = { RepositoryHandler repos ->
+              repos.maven {
+                  name = "GoogleMavenMirror"
+                  url = uri("https://googleapis.com")
+              }
+          }
+
+          gradle.settingsEvaluated { settings ->
+              addMirror(settings.pluginManagement.repositories)
+              addMirror(settings.dependencyResolutionManagement.repositories)
+          }
+
           allprojects {
               buildscript {
-                  repositories {
-                      all { ArtifactRepository repo ->
-                          if (repo instanceof MavenArtifactRepository) {
-                              def url = repo.url.toString()
-                              if (url.startsWith('https://maven.org') || url.startsWith('https://repo.maven.apache.org/maven2')) {
-                                  project.logger.lifecycle "Repository ${repo.url} diganti ke Google Maven Mirror"
-                                  remove repo
-                              }
-                          }
-                      }
-                      maven { url "https://googleapis.com" }
-                  }
+                  addMirror(repositories)
               }
-              repositories {
-                  all { ArtifactRepository repo ->
-                      if (repo instanceof MavenArtifactRepository) {
-                          def url = repo.url.toString()
-                          if (url.startsWith('https://maven.org') || url.startsWith('https://repo.maven.apache.org/maven2')) {
-                              project.logger.lifecycle "Repository ${repo.url} diganti ke Google Maven Mirror"
-                              remove repo
-                          }
-                      }
-                  }
-                  maven { url "https://googleapis.com" }
-              }
+              addMirror(repositories)
           }
           EOF
 
