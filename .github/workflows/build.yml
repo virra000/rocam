@@ -8,18 +8,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # Wajib ada agar git log bisa mengecek riwayat commit file terbaru
+          fetch-depth: 0
 
       - name: Extract Latest ZIP
         run: |
-          # Mencari 1 file .zip yang paling baru di-commit/upload ke repo
           LATEST_ZIP=$(git ls-files "*.zip" | xargs -I{} git log -1 --format="%ct {}" -- "{}" | sort -nr | head -n 1 | cut -d' ' -f2-)
-          
           if [ -z "$LATEST_ZIP" ]; then
             echo "Error: Tidak ada file .zip ditemukan di repository!"
             exit 1
           fi
-          
           echo "Mengekstrak file terbaru: $LATEST_ZIP"
           unzip -q "$LATEST_ZIP" -d project_extracted
 
@@ -31,6 +28,41 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+
+      # Tambahkan langkah ini untuk mengarahkan Maven Central ke Mirror Google
+      - name: Setup Maven Mirror (Bypass 429 Error)
+        run: |
+          mkdir -p ~/.gradle
+          cat << 'EOF' > ~/.gradle/init.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { ArtifactRepository repo ->
+                          if (repo instanceof MavenArtifactRepository) {
+                              def url = repo.url.toString()
+                              if (url.startsWith('https://maven.org') || url.startsWith('https://repo.maven.apache.org/maven2')) {
+                                  project.logger.lifecycle "Repository ${repo.url} diganti ke Google Maven Mirror"
+                                  remove repo
+                              }
+                          }
+                      }
+                      maven { url "https://googleapis.com" }
+                  }
+              }
+              repositories {
+                  all { ArtifactRepository repo ->
+                      if (repo instanceof MavenArtifactRepository) {
+                          def url = repo.url.toString()
+                          if (url.startsWith('https://maven.org') || url.startsWith('https://repo.maven.apache.org/maven2')) {
+                              project.logger.lifecycle "Repository ${repo.url} diganti ke Google Maven Mirror"
+                              remove repo
+                          }
+                      }
+                  }
+                  maven { url "https://googleapis.com" }
+              }
+          }
+          EOF
 
       - name: Build Debug APK
         run: |
