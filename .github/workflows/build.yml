@@ -29,27 +29,29 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Setup Maven Mirror (Fallback Mode)
+      - name: Setup Google & Maven Repositories
         run: |
           mkdir -p ~/.gradle
           cat << 'EOF' > ~/.gradle/init.gradle
-          def addMirror = { RepositoryHandler repos ->
+          def configureRepos = { RepositoryHandler repos ->
+              repos.google()
               repos.maven {
                   name = "GoogleMavenMirror"
                   url = uri("https://googleapis.com")
               }
+              repos.mavenCentral()
           }
 
           gradle.settingsEvaluated { settings ->
-              addMirror(settings.pluginManagement.repositories)
-              addMirror(settings.dependencyResolutionManagement.repositories)
+              configureRepos(settings.pluginManagement.repositories)
+              configureRepos(settings.dependencyResolutionManagement.repositories)
           }
 
           allprojects {
               buildscript {
-                  addMirror(repositories)
+                  configureRepos(repositories)
               }
-              addMirror(repositories)
+              configureRepos(repositories)
           }
           EOF
 
