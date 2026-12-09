@@ -1,77 +1,82 @@
-name: Build Rocam
+name: Build Kamera AI
+
 on:
   push:
+    branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Extract Latest ZIP
+      # Kalau ada file .zip di root repo: ekstrak ke root, hapus zip-nya, commit.
+      # Jadi cukup upload KameraAI.zip + build.yml, repo otomatis rapi.
+      - name: Ekstrak zip proyek (otomatis)
         run: |
-          LATEST_ZIP=$(git ls-files "*.zip" | xargs -I{} git log -1 --format="%ct {}" -- "{}" | sort -nr | head -n 1 | cut -d' ' -f2-)
-          if [ -z "$LATEST_ZIP" ]; then
-            echo "Error: Tidak ada file .zip ditemukan di repository!"
-            exit 1
+          ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
+          if [ -n "$ZIP" ]; then
+            echo "Mengekstrak $ZIP ..."
+            rm -rf /tmp/proj && mkdir -p /tmp/proj
+            unzip -q -o "$ZIP" -d /tmp/proj
+            SRC=/tmp/proj
+            # kalau isi zip hanya 1 folder, masuk ke folder itu
+            if [ "$(ls -A /tmp/proj | wc -l)" = "1" ] && [ -d "/tmp/proj/$(ls -A /tmp/proj)" ]; then
+              SRC="/tmp/proj/$(ls -A /tmp/proj)"
+            fi
+            rm -rf "$SRC/__MACOSX" "$SRC/.github"
+            cp -a "$SRC"/. ./
+            rm -f "$ZIP"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Ekstrak proyek dari $ZIP" || true
+            git push || true
+          else
+            echo "Tidak ada zip di root, lanjut build."
           fi
-          echo "Mengekstrak file terbaru: $LATEST_ZIP"
-          unzip -q "$LATEST_ZIP" -d project_extracted
 
-      - uses: actions/setup-java@v4
+      - name: Cek proyek
+        run: |
+          test -f settings.gradle || { echo "settings.gradle tidak ditemukan. Pastikan zip berisi proyek Kamera AI."; exit 1; }
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: 8.7
 
-      - name: Setup Repositories & Fix Duplicate Kotlin Classes
-        run: |
-          mkdir -p ~/.gradle
-          cat << 'EOF' > ~/.gradle/init.gradle
-          def configureRepos = { RepositoryHandler repos ->
-              repos.google()
-              repos.maven {
-                  name = "GoogleMavenMirror"
-                  url = uri("https://googleapis.com")
-              }
-              repos.mavenCentral()
-          }
+      - name: Build APK
+        run: >
+          gradle :app:assembleRelease --no-daemon --stacktrace
+          -PverCode=${{ github.run_number }}
+          -PverName=1.0.${{ github.run_number }}
+          -PghRepo=${{ github.repository }}
 
-          gradle.settingsEvaluated { settings ->
-              configureRepos(settings.pluginManagement.repositories)
-              configureRepos(settings.dependencyResolutionManagement.repositories)
-          }
+      - name: Siapkan APK
+        run: cp app/build/outputs/apk/release/app-release.apk KameraAI.apk
 
-          allprojects {
-              buildscript {
-                  configureRepos(repositories)
-              }
-              configureRepos(repositories)
-
-              // Memaksa versi kotlin-stdlib-jdk7 & jdk8 selaras ke 1.8.22 agar tidak bentrok
-              configurations.all {
-                  resolutionStrategy.eachDependency { details ->
-                      if (details.requested.group == 'org.jetbrains.kotlin' && details.requested.name.startsWith('kotlin-stdlib')) {
-                          details.useVersion '1.8.22'
-                      }
-                  }
-              }
-          }
-          EOF
-
-      - name: Build Debug APK
-        run: |
-          GRADLE_DIR=$(find project_extracted -maxdepth 3 -name "settings.gradle*" -exec dirname {} \; | head -n 1)
-          echo "Project ditemukan di: $GRADLE_DIR"
-          cd "$GRADLE_DIR"
-          gradle :app:assembleDebug --no-daemon
-
-      - uses: actions/upload-artifact@v4
+      - name: Simpan artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: Rocam-APK
-          path: project_extracted/**/app/build/outputs/apk/debug/app-debug.apk
+          name: KameraAI
+          path: KameraAI.apk
+
+      # Release inilah yang dicek tombol "Update" di dalam aplikasi
+      - name: Buat Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Kamera AI v1.0.${{ github.run_number }}
+          files: KameraAI.apk
+          make_latest: true
