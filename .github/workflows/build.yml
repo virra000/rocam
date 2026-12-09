@@ -15,35 +15,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Kalau ada file .zip di root repo: ekstrak ke root, hapus zip-nya, commit.
-      # Jadi cukup upload KameraAI.zip + build.yml, repo otomatis rapi.
-      - name: Ekstrak zip proyek (otomatis)
+      # Zip diekstrak HANYA di server Actions (tidak di-commit), jadi repo
+      # tetap bersih: cuma KameraAI.zip + .github/workflows/build.yml.
+      - name: Ekstrak zip proyek (di server saja)
         run: |
           ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
-          if [ -n "$ZIP" ]; then
-            echo "Mengekstrak $ZIP ..."
-            rm -rf /tmp/proj && mkdir -p /tmp/proj
-            unzip -q -o "$ZIP" -d /tmp/proj
-            SRC=/tmp/proj
-            # kalau isi zip hanya 1 folder, masuk ke folder itu
-            if [ "$(ls -A /tmp/proj | wc -l)" = "1" ] && [ -d "/tmp/proj/$(ls -A /tmp/proj)" ]; then
-              SRC="/tmp/proj/$(ls -A /tmp/proj)"
-            fi
-            rm -rf "$SRC/__MACOSX" "$SRC/.github"
-            cp -a "$SRC"/. ./
-            rm -f "$ZIP"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
-            git commit -m "Ekstrak proyek dari $ZIP" || true
-            git push || true
-          else
-            echo "Tidak ada zip di root, lanjut build."
+          if [ -z "$ZIP" ]; then
+            echo "Tidak ada file .zip di root repo."
+            exit 1
           fi
+          echo "Mengekstrak $ZIP ..."
+          rm -rf /tmp/proj && mkdir -p /tmp/proj
+          unzip -q -o "$ZIP" -d /tmp/proj
+          SRC=/tmp/proj
+          # kalau isi zip hanya 1 folder, masuk ke folder itu
+          if [ "$(ls -A /tmp/proj | wc -l)" = "1" ] && [ -d "/tmp/proj/$(ls -A /tmp/proj)" ]; then
+            SRC="/tmp/proj/$(ls -A /tmp/proj)"
+          fi
+          rm -rf "$SRC/__MACOSX" "$SRC/.github"
+          mkdir -p "$HOME/kamera"
+          cp -a "$SRC"/. "$HOME/kamera"/
+          echo "PROJ=$HOME/kamera" >> "$GITHUB_ENV"
 
       - name: Cek proyek
         run: |
-          test -f settings.gradle || { echo "settings.gradle tidak ditemukan. Pastikan zip berisi proyek Kamera AI."; exit 1; }
+          test -f "$PROJ/settings.gradle" || { echo "settings.gradle tidak ditemukan. Pastikan zip berisi proyek Kamera AI."; exit 1; }
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -57,6 +53,7 @@ jobs:
           gradle-version: 8.7
 
       - name: Build APK
+        working-directory: ${{ env.PROJ }}
         run: >
           gradle :app:assembleRelease --no-daemon --stacktrace
           -PverCode=${{ github.run_number }}
@@ -64,7 +61,7 @@ jobs:
           -PghRepo=${{ github.repository }}
 
       - name: Siapkan APK
-        run: cp app/build/outputs/apk/release/app-release.apk KameraAI.apk
+        run: cp "$PROJ/app/build/outputs/apk/release/app-release.apk" "$GITHUB_WORKSPACE/KameraAI.apk"
 
       - name: Simpan artifact
         uses: actions/upload-artifact@v4
